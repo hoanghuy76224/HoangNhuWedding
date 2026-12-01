@@ -786,6 +786,31 @@
     .admin-root th,.admin-root td{padding:10px 10px}
   }
 
+
+  .adm-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+  .adm-pane{display:none}
+  .adm-pane.on{display:block}
+  .adm-bar{height:8px;background:#efe6d6;border-radius:6px;overflow:hidden;margin:4px 0 16px}
+  .adm-bar i{display:block;height:100%;background:#6b4e24;width:0;transition:width .3s}
+  .adm-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .adm-row input,.adm-row select,.adm-ta{font-size:16px;padding:10px 13px;border:1px solid #e2d6c2;border-radius:8px;outline:none;font-family:inherit;background:#fff;color:#2a2219}
+  .adm-row input{flex:1;min-width:140px}
+  .adm-ta{width:100%;min-height:130px;line-height:1.5;resize:vertical;display:block}
+  .adm-ck{display:flex;gap:10px;align-items:flex-start;padding:11px 16px;border-bottom:1px solid #efe6d6;font-size:14px}
+  .adm-ck:last-child{border-bottom:none}
+  .adm-ck input{width:20px;height:20px;margin-top:1px;accent-color:#6b4e24;flex:none}
+  .adm-ck label{flex:1;cursor:pointer}
+  .adm-ck.done label{text-decoration:line-through;opacity:.55}
+  .adm-pad{padding:16px 18px}
+  .adm-tpl{border-bottom:1px solid #efe6d6;padding:16px 18px}
+  .adm-tpl:last-child{border-bottom:none}
+  .adm-tpl h4{font-size:13.5px;color:#6b4e24;margin-bottom:8px}
+  .adm-tag.hid{background:#efe6d6;color:#8a6a3a}
+  .adm-act{color:#6b4e24;background:none;border:none;cursor:pointer;font-size:12.5px;padding:4px 6px;border-radius:6px;font-family:inherit}
+  .adm-act:hover{background:#efe6d6}
+  .adm-switch{font-size:12.5px;display:flex;gap:7px;align-items:center;cursor:pointer;font-weight:400;color:#2a2219}
+  .adm-switch input{accent-color:#6b4e24;width:16px;height:16px}
+
   /* ============ OPENING: FILM LEADER ============ */
   #leader{position:fixed;inset:0;z-index:10000;background:#0a0806;display:flex;align-items:center;justify-content:center;flex-direction:column;overflow:hidden;cursor:auto;transition:opacity 1.1s ease}
   #leader.gone{opacity:0;pointer-events:none}
@@ -1368,7 +1393,7 @@
 (function(){
   var $ = function(id){ return document.getElementById(id); };
   var nameEl=$('wName'), msgEl=$('wMsg'), hpEl=$('wHp'), btn=$('wSubmit'), note=$('wNote'), list=$('wList');
-  var attend='', guests=1, sending=false, last=[];
+  var attend='', guests=1, sending=false, last=[], MOD={};
 
   /* Keep legacy ?to links; short codes resolve before RSVP can be sent. */
   var params = new URLSearchParams(location.search), to = '', invitePending = false, inviteError = false;
@@ -1421,7 +1446,7 @@
     var yes=0, g=0, w=0;
     items.forEach(function(it){ if(isYes(it)){ yes++; g+=(parseInt(it.numGuest,10)||1); } if(it.wish && it.wish.trim()) w++; });
     $('tYes').textContent=yes; $('tGuests').textContent=g; $('tWish').textContent=w;
-    var shown = items.filter(function(it){ return it.wish && it.wish.trim(); });
+    var shown = items.filter(function(it){ return it.wish && it.wish.trim() && (MOD.requireApproval ? (MOD.approved||[]).indexOf(it.id)>-1 : (MOD.hidden||[]).indexOf(it.id)<0); });
     list.innerHTML='';
     if(!shown.length){
       list.innerHTML='<div class="wish-empty">'+T('Hãy là người đầu tiên gửi lời chúc 💌','Be the first to send your wishes 💌')+'</div>'; return;
@@ -1437,7 +1462,10 @@
     });
   }
   function load(){
-    whenDB(function(){ window.WeddingDB.loadAll().then(render).catch(function(e){ console.error(e); render([]); }); });
+    whenDB(function(){
+      Promise.all([window.WeddingDB.loadAll(), window.WeddingDB.getCfg('moderation').catch(function(){ return null; })])
+        .then(function(r){ MOD=r[1]||{}; render(r[0]); }).catch(function(e){ console.error(e); render([]); });
+    });
   }
 
   function submit(){
@@ -1475,7 +1503,7 @@
 <!-- ===== Firebase (RSVP + lưu bút) ===== -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, query, orderBy, serverTimestamp }
+    import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, getDoc, setDoc, query, orderBy, serverTimestamp }
     from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -1507,7 +1535,9 @@
       const snap = await getDocs(query(collection(db, COL), orderBy("createdAt","desc")));
       const out = []; snap.forEach(x => out.push({ id:x.id, ...x.data() })); return out;
     },
-    async remove(id){ return deleteDoc(doc(db, COL, id)); }
+    async remove(id){ return deleteDoc(doc(db, COL, id)); },
+    async getCfg(id){ const s = await getDoc(doc(db, "admin_hoangnhu", id)); return s.exists() ? s.data() : null; },
+    async setCfg(id, data){ return setDoc(doc(db, "admin_hoangnhu", id), data); }
   };
   window.dispatchEvent(new Event("weddingdb-ready"));
 </script>
@@ -1535,6 +1565,13 @@
           <a class="adm-btn" href="#">Về thiệp</a>
         </div>
       </div>
+      <div class="adm-tabs" id="admTabs">
+        <div class="adm-chip on" data-p="rsvp">Khách mời</div>
+        <div class="adm-chip" data-p="check">Checklist</div>
+        <div class="adm-chip" data-p="gift">Sổ tiền mừng</div>
+        <div class="adm-chip" data-p="thanks">Status cảm ơn</div>
+      </div>
+      <div class="adm-pane on" data-pane="rsvp">
       <div class="adm-stats" id="admStats"></div>
 
       <div class="adm-invite">
@@ -1562,10 +1599,56 @@
         <div id="admRsvpBody"><div class="adm-loading">Đang tải…</div></div>
       </div>
       <div class="adm-card">
-        <div class="adm-hd">Sổ lưu bút <span class="adm-cnt" id="admWishCnt"></span></div>
+        <div class="adm-hd">Sổ lưu bút <span class="adm-cnt" id="admWishCnt"></span><label class="adm-switch"><input type="checkbox" id="admReq"> Chỉ hiện lời chúc đã duyệt</label></div>
         <div id="admWishBody"><div class="adm-loading">Đang tải…</div></div>
       </div>
       <div class="adm-muted">Xoá một mục là xoá vĩnh viễn khỏi cơ sở dữ liệu, không khôi phục được.</div>
+      </div>
+
+      <div class="adm-pane" data-pane="check">
+        <div class="adm-card">
+          <div class="adm-hd">Checklist trước cưới <span class="adm-cnt" id="ckCnt"></span></div>
+          <div class="adm-pad"><div class="adm-bar"><i id="ckBar"></i></div>
+            <div class="adm-row"><input type="text" id="ckNew" placeholder="Thêm việc cần làm" maxlength="120"><button class="adm-btn solid" id="ckAdd">Thêm</button></div></div>
+          <div id="ckList"><div class="adm-loading">Đang tải…</div></div>
+        </div>
+      </div>
+
+      <div class="adm-pane" data-pane="gift">
+        <div class="adm-card" id="gfGate">
+          <div class="adm-hd">Sổ tiền mừng</div>
+          <div class="adm-pad">
+            <p class="adm-muted" style="margin-bottom:12px">Phần này có mật khẩu riêng.</p>
+            <div class="adm-row"><input type="password" id="gfPw" placeholder="Mật khẩu sổ tiền mừng" autocomplete="off"><button class="adm-btn solid" id="gfOpen">Mở sổ</button></div>
+            <div class="adm-err" id="gfErr" style="color:#a4473a;font-size:12.5px;margin-top:10px;min-height:16px"></div>
+          </div>
+        </div>
+        <div id="gfApp" style="display:none">
+          <div class="adm-stats" id="gfStats"></div>
+          <div class="adm-invite">
+            <h3>Ghi tiền mừng</h3>
+            <div class="adm-row" style="margin-top:10px">
+              <input type="text" id="gfName" placeholder="Tên người mừng" maxlength="80">
+              <input type="text" id="gfAmt" inputmode="numeric" placeholder="Số tiền (VNĐ)" maxlength="15">
+              <input type="text" id="gfNote" placeholder="Ghi chú (nhà trai, bạn bè, ...)" maxlength="80">
+              <button class="adm-btn solid" id="gfAdd">Thêm</button>
+            </div>
+          </div>
+          <div class="adm-card">
+            <div class="adm-hd">Danh sách <span><button class="adm-btn" id="gfCsv" style="padding:5px 11px;font-size:12px">⬇ CSV</button></span></div>
+            <div id="gfList"></div>
+          </div>
+          <div class="adm-invite">
+            <h3>Đổi mật khẩu sổ tiền mừng</h3>
+            <div class="adm-row" style="margin-top:10px"><input type="text" id="gfNewPw" placeholder="Mật khẩu mới (tối thiểu 4 ký tự)" autocomplete="off" maxlength="40"><button class="adm-btn solid" id="gfChg">Đổi</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="adm-pane" data-pane="thanks">
+        <div class="adm-card" id="thList"></div>
+        <div class="adm-muted">Sửa trực tiếp trong khung rồi bấm Sao chép để dán lên Facebook.</div>
+      </div>
     </div>
   </div>
 </div>
@@ -1577,7 +1660,7 @@
   /* =================================== */
 
   var root=document.getElementById('adminRoot'), gate=document.getElementById('admGate'), appEl=document.getElementById('admApp'),
-      ALL=[], filt="all", loadedOnce=false;
+      ALL=[], filt="all", loadedOnce=false, MODA={};
 
   function isAdmin(){ return location.hash.toLowerCase()==="#admin"; }
   function route(){
@@ -1604,6 +1687,7 @@
     document.getElementById('admRsvpBody').innerHTML='<div class="adm-loading">Đang tải…</div>';
     document.getElementById('admWishBody').innerHTML='<div class="adm-loading">Đang tải…</div>';
     whenDB(function(){
+      window.WeddingDB.getCfg('moderation').then(function(m){ MODA=m||{}; }).catch(function(){});
       window.WeddingDB.loadAll().then(function(list){ ALL=list; render(); })
         .catch(function(err){ document.getElementById('admRsvpBody').innerHTML='<div class="adm-empty">Lỗi tải: '+esc(err.message)+'</div>'; document.getElementById('admWishBody').innerHTML=''; console.error(err); });
     });
@@ -1640,18 +1724,35 @@
     }
 
     document.getElementById('admWishCnt').textContent=wishes.length+' lời chúc';
+    var sw=document.getElementById('admReq'); if(sw) sw.checked=!!MODA.requireApproval;
     if(!wishes.length) document.getElementById('admWishBody').innerHTML='<div class="adm-empty">Chưa có lời chúc nào.</div>';
     else {
       var h2='<table><thead><tr><th>Người gửi</th><th>Lời chúc</th><th class="hide-m">Lúc</th><th></th></tr></thead><tbody>';
       wishes.forEach(function(x){
         h2+='<tr><td><b>'+esc(x.guestName)+'</b></td><td class="adm-wishcol">'+esc(x.wish)+'</td>'+
             '<td class="hide-m adm-muted">'+esc(fmtDate(x.createdAt))+'</td>'+
-            '<td><button class="adm-del" data-id="'+x.id+'">Xoá</button></td></tr>';
+            '<td style="white-space:nowrap"><span class="adm-tag '+(wVis(x)?'yes':'hid')+'">'+(wVis(x)?'Đang hiện':'Đang ẩn')+'</span> '+
+            '<button class="adm-act" data-vis="'+x.id+'">'+(MODA.requireApproval?(wVis(x)?'Bỏ duyệt':'Duyệt'):(wVis(x)?'Ẩn':'Hiện'))+'</button>'+
+            '<button class="adm-del" data-id="'+x.id+'">Xoá</button></td></tr>';
       });
       document.getElementById('admWishBody').innerHTML=h2+'</tbody></table>';
+      root.querySelectorAll('[data-vis]').forEach(function(b){ b.addEventListener('click', function(){ toggleVis(b.getAttribute('data-vis')); }); });
     }
     root.querySelectorAll('.adm-del').forEach(function(b){ b.addEventListener('click', function(){ removeItem(b.getAttribute('data-id')); }); });
   }
+
+  function wVis(x){ return MODA.requireApproval ? (MODA.approved||[]).indexOf(x.id)>-1 : (MODA.hidden||[]).indexOf(x.id)<0; }
+  function saveMod(){
+    return window.WeddingDB.setCfg('moderation',{requireApproval:!!MODA.requireApproval,approved:MODA.approved||[],hidden:MODA.hidden||[]})
+      .then(function(){ if(window.__reloadWishes) window.__reloadWishes(); })
+      .catch(function(e){ alert('Chưa lưu được: '+e.message+'. Kiểm tra rule Firestore cho admin_hoangnhu.'); });
+  }
+  function toggleVis(id){
+    var key=MODA.requireApproval?'approved':'hidden', a=(MODA[key]||[]).slice(), i=a.indexOf(id);
+    if(i>-1) a.splice(i,1); else a.push(id);
+    MODA[key]=a; render(); saveMod();
+  }
+  document.getElementById('admReq').addEventListener('change', function(){ MODA.requireApproval=this.checked; render(); saveMod(); });
 
   function removeItem(id){
     var it=ALL.filter(function(x){return x.id===id;})[0];
@@ -1712,6 +1813,116 @@
     finally{ button.disabled=false; button.textContent='Tạo link'; }
   });
   invRender();
+
+  /* ===== tabs ===== */
+  document.getElementById('admTabs').addEventListener('click', function(e){
+    var c=e.target.closest('.adm-chip'); if(!c) return;
+    document.querySelectorAll('#admTabs .adm-chip').forEach(function(x){x.classList.toggle('on',x===c);});
+    document.querySelectorAll('.adm-pane').forEach(function(x){x.classList.toggle('on',x.getAttribute('data-pane')===c.getAttribute('data-p'));});
+    if(c.getAttribute('data-p')==='check') ckLoad();
+  });
+  function cfgErr(e){ alert('Chưa lưu được: '+(e&&e.message||e)+'. Kiểm tra rule Firestore cho admin_hoangnhu.'); }
+  function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+
+  /* ===== checklist ===== */
+  var CK=null;
+  var CK_DEF=['Chốt danh sách khách mời hai họ','Gửi thiệp online cho khách','Chốt menu và số lượng bàn với nhà hàng','Chọn MC, âm thanh, ánh sáng','Chốt lịch chụp ảnh, quay phim','Thử trang điểm, thử váy cưới và áo dài','Chuẩn bị lễ vật, mâm quả','Thuê xe hoa, trang trí xe','Chuẩn bị giấy tờ đăng ký kết hôn','In bảng tên, sơ đồ chỗ ngồi','Chuẩn bị phong bì, hộp tiền mừng','Phân công người nhà đón khách','Chốt trang phục cho hai bên gia đình','Nhắc khách xác nhận tham dự trước 3 ngày','Chuẩn bị quà cảm ơn khách','Gửi lời cảm ơn sau cưới'];
+  function ckSave(){ return window.WeddingDB.setCfg('checklist',{items:CK}).catch(cfgErr); }
+  function ckLoad(){
+    if(CK) return ckRender();
+    whenDB(function(){
+      window.WeddingDB.getCfg('checklist').then(function(d){
+        CK = d&&d.items ? d.items : CK_DEF.map(function(t){return {id:uid(),t:t,done:false};});
+        ckRender();
+      }).catch(function(e){ document.getElementById('ckList').innerHTML='<div class="adm-empty">Lỗi tải: '+esc(e.message)+'</div>'; });
+    });
+  }
+  function ckRender(){
+    var done=CK.filter(function(x){return x.done;}).length;
+    document.getElementById('ckCnt').textContent=done+'/'+CK.length+' xong';
+    document.getElementById('ckBar').style.width=(CK.length?Math.round(done*100/CK.length):0)+'%';
+    var box=document.getElementById('ckList');
+    if(!CK.length){ box.innerHTML='<div class="adm-empty">Chưa có việc nào.</div>'; return; }
+    box.innerHTML=CK.map(function(x){
+      return '<div class="adm-ck'+(x.done?' done':'')+'"><input type="checkbox" id="ck_'+x.id+'" data-k="'+x.id+'"'+(x.done?' checked':'')+'><label for="ck_'+x.id+'">'+esc(x.t)+'</label><button class="adm-del" data-d="'+x.id+'">Xoá</button></div>';
+    }).join('');
+    box.querySelectorAll('[data-k]').forEach(function(b){ b.onchange=function(){
+      CK.forEach(function(x){ if(x.id===b.dataset.k) x.done=b.checked; }); ckRender(); ckSave(); }; });
+    box.querySelectorAll('[data-d]').forEach(function(b){ b.onclick=function(){
+      CK=CK.filter(function(x){return x.id!==b.dataset.d;}); ckRender(); ckSave(); }; });
+  }
+  document.getElementById('ckAdd').addEventListener('click', function(){
+    var el=document.getElementById('ckNew'), t=el.value.trim(); if(!t||!CK) return;
+    CK.push({id:uid(),t:t,done:false}); el.value=''; ckRender(); ckSave();
+  });
+  document.getElementById('ckNew').addEventListener('keydown', function(e){ if(e.key==='Enter') document.getElementById('ckAdd').click(); });
+
+  /* ===== sổ tiền mừng ===== */
+  var GIFT_PW='tienmung2026', GF=[], GF_ON=false;
+  function money(v){ return (v||0).toLocaleString('vi-VN')+' đ'; }
+  function gfSave(){ return window.WeddingDB.setCfg('giftbook',{entries:GF}).catch(cfgErr); }
+  function gfOpenApp(){
+    document.getElementById('gfGate').style.display='none'; document.getElementById('gfApp').style.display='block';
+    if(GF_ON) return gfRender(); GF_ON=true;
+    window.WeddingDB.getCfg('giftbook').then(function(d){ GF=d&&d.entries?d.entries:[]; gfRender(); })
+      .catch(function(e){ document.getElementById('gfList').innerHTML='<div class="adm-empty">Lỗi tải: '+esc(e.message)+'</div>'; });
+  }
+  function gfRender(){
+    var sum=GF.reduce(function(s,x){return s+x.amount;},0);
+    document.getElementById('gfStats').innerHTML=stat(money(sum),'Tổng tiền mừng',true)+stat(GF.length,'Số khoản')+stat(GF.length?money(Math.round(sum/GF.length)):'–','Trung bình');
+    var box=document.getElementById('gfList');
+    if(!GF.length){ box.innerHTML='<div class="adm-empty">Chưa ghi khoản nào.</div>'; return; }
+    box.innerHTML='<table><thead><tr><th>Người mừng</th><th>Số tiền</th><th class="hide-m">Ghi chú</th><th></th></tr></thead><tbody>'+GF.map(function(x){
+      return '<tr><td><b>'+esc(x.name)+'</b></td><td>'+money(x.amount)+'</td><td class="hide-m adm-muted">'+esc(x.note||'')+'</td><td><button class="adm-del" data-g="'+x.id+'">Xoá</button></td></tr>';
+    }).join('')+'</tbody></table>';
+    box.querySelectorAll('[data-g]').forEach(function(b){ b.onclick=function(){
+      var it=GF.filter(function(x){return x.id===b.dataset.g;})[0];
+      if(!confirm('Xoá khoản của "'+(it&&it.name)+'"?')) return;
+      GF=GF.filter(function(x){return x.id!==b.dataset.g;}); gfRender(); gfSave(); }; });
+  }
+  function gfUnlock(){
+    var v=document.getElementById('gfPw').value, err=document.getElementById('gfErr');
+    whenDB(function(){
+      window.WeddingDB.getCfg('giftpw').catch(function(){return null;}).then(function(d){
+        var pw=d&&d.pw?d.pw:GIFT_PW;
+        if(v===pw){ err.textContent=''; try{sessionStorage.setItem('hn_gift','1');}catch(e){} gfOpenApp(); }
+        else err.textContent='Mật khẩu chưa đúng.';
+      });
+    });
+  }
+  document.getElementById('gfOpen').addEventListener('click', gfUnlock);
+  document.getElementById('gfPw').addEventListener('keydown', function(e){ if(e.key==='Enter') gfUnlock(); });
+  document.getElementById('gfAdd').addEventListener('click', function(){
+    var name=document.getElementById('gfName').value.trim(), amt=parseInt(document.getElementById('gfAmt').value.replace(/\D/g,''),10)||0;
+    if(!name||!amt){ alert('Nhập tên và số tiền.'); return; }
+    GF.unshift({id:uid(),name:name,amount:amt,note:document.getElementById('gfNote').value.trim(),at:Date.now()});
+    ['gfName','gfAmt','gfNote'].forEach(function(i){document.getElementById(i).value='';});
+    gfRender(); gfSave();
+  });
+  document.getElementById('gfCsv').addEventListener('click', function(){
+    var rows=[['Người mừng','Số tiền','Ghi chú','Thời gian']].concat(GF.map(function(x){return [x.name,x.amount,x.note||'',new Date(x.at).toLocaleString('vi-VN')];}));
+    var csv='﻿'+rows.map(function(r){return r.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"';}).join(',');}).join('\n');
+    var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.download='tien-mung-hoang-nhu.csv'; document.body.appendChild(a); a.click(); a.remove();
+  });
+  document.getElementById('gfChg').addEventListener('click', function(){
+    var el=document.getElementById('gfNewPw'), v=el.value.trim();
+    if(v.length<4){ alert('Mật khẩu tối thiểu 4 ký tự.'); return; }
+    window.WeddingDB.setCfg('giftpw',{pw:v}).then(function(){ el.value=''; alert('Đã đổi mật khẩu sổ tiền mừng.'); }).catch(cfgErr);
+  });
+  try{ if(sessionStorage.getItem('hn_gift')==='1'){ whenDB(gfOpenApp); } }catch(e){}
+
+  /* ===== mẫu status cảm ơn ===== */
+  var TH=[
+    ['Ngắn gọn, ấm áp','Vậy là ngày 13.12.2026 đã khép lại thật trọn vẹn. Huy Hoàng & Gia Như xin gửi lời cảm ơn chân thành tới gia đình, bạn bè và tất cả những ai đã đến chung vui hay gửi lời chúc từ xa. Sự có mặt và yêu thương của mọi người là món quà lớn nhất của tụi mình 💛'],
+    ['Cảm ơn hai họ','Hôm nay vợ chồng mình chính thức bước sang trang mới. Xin cảm ơn ba mẹ hai bên đã luôn thương yêu, lo lắng cho các con. Cảm ơn họ hàng, bạn bè đã dành thời gian đến chia vui và chụp cùng tụi mình những khoảnh khắc đẹp. Mong sau này được đáp lại tình cảm ấy 💛\n\nHuy Hoàng & Gia Như'],
+    ['Vui vẻ, thân mật','Cưới xong rồi mọi người ơi! 🎉 Cảm ơn cả nhà đã đến thật đông, ăn thật no và chúc thật nhiều. Ai chưa kịp chụp hình hay nói lời chúc thì cứ nhắn tụi mình nha. Thương cả nhà nhiều lắm 💛\n\nHuy Hoàng & Gia Như'],
+    ['Cho người ở xa','Dù không thể đến dự trực tiếp, mọi người vẫn gửi lời chúc và yêu thương tới Huy Hoàng & Gia Như. Tụi mình đã đọc từng lời và thật sự xúc động. Cảm ơn mọi người rất nhiều, hẹn gặp nhau vào một ngày gần nhất nhé 💛']
+  ];
+  document.getElementById('thList').innerHTML=TH.map(function(t,i){
+    return '<div class="adm-tpl"><h4>'+esc(t[0])+'</h4><textarea class="adm-ta" id="th'+i+'">'+esc(t[1])+'</textarea><button class="adm-btn" data-th="'+i+'" style="margin-top:10px">Sao chép</button></div>';
+  }).join('');
+  document.querySelectorAll('[data-th]').forEach(function(b){ b.onclick=function(){ copyText(document.getElementById('th'+b.dataset.th).value,b,'Sao chép'); }; });
 
   route();
 })();
